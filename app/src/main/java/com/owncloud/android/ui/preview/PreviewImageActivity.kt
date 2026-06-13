@@ -11,6 +11,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
@@ -102,6 +104,8 @@ class PreviewImageActivity :
 
         setContentView(R.layout.preview_image_activity)
 
+        enableHdrRenderingIfSupported()
+
         livePhotoFile = intent.getParcelableArgument(EXTRA_LIVE_PHOTO_FILE, OCFile::class.java)
 
         setupDrawer(menuItemId)
@@ -130,6 +134,15 @@ class PreviewImageActivity :
     }
 
     override fun getMenuItemId(): Int = R.id.nav_gallery
+
+    private fun enableHdrRenderingIfSupported() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            window.colorMode = ActivityInfo.COLOR_MODE_HDR
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.setDesiredHdrHeadroom(0f)
+        }
+    }
 
     private fun applyDisplayCutOutTopPadding() {
         window.decorView.setOnApplyWindowInsetsListener { view, insets ->

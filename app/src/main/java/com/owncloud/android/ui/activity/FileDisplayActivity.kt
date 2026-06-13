@@ -330,6 +330,16 @@ class FileDisplayActivity :
         // Inflate and set the layout view
         binding = FilesBinding.inflate(layoutInflater)
         setContentView(binding.getRoot())
+        enableHdrRenderingIfSupported()
+    }
+
+    private fun enableHdrRenderingIfSupported() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            window.colorMode = android.content.pm.ActivityInfo.COLOR_MODE_HDR
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.setDesiredHdrHeadroom(0f)
+        }
     }
 
     private fun initUI() {

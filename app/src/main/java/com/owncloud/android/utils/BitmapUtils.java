@@ -26,6 +26,7 @@ import android.graphics.drawable.Drawable;
 import android.widget.ImageView;
 
 import com.nextcloud.utils.BitmapExtensionsKt;
+import com.nextcloud.utils.HdrImageDecoding;
 import com.owncloud.android.MainApp;
 import com.owncloud.android.R;
 import com.owncloud.android.lib.common.utils.Log_OC;
@@ -33,6 +34,7 @@ import com.owncloud.android.lib.resources.users.Status;
 import com.owncloud.android.lib.resources.users.StatusType;
 import com.owncloud.android.ui.StatusDrawable;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -108,6 +110,13 @@ public final class BitmapUtils {
         // Calculate the new scaled width and height
         var scaledWidth = (int) (originalWidth * scaleFactor);
         var scaledHeight = (int) (originalHeight * scaleFactor);
+
+        // ImageDecoder preserves the UltraHDR gainmap on API 34+ and already honors EXIF
+        // orientation, so no manual rotation is needed when this path succeeds.
+        Bitmap hdrResult = HdrImageDecoding.decodeFile(new File(storagePath), scaledWidth, scaledHeight);
+        if (hdrResult != null) {
+            return hdrResult;
+        }
 
         var shouldRotate = detectRotateImage(storagePath);
         var result = decodeSampledBitmapFromFile(storagePath, scaledWidth, scaledHeight);

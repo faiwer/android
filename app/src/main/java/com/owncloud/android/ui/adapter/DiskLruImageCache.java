@@ -16,8 +16,10 @@ package com.owncloud.android.ui.adapter;
 import android.graphics.Bitmap;
 import android.graphics.Bitmap.CompressFormat;
 import android.graphics.BitmapFactory;
+import android.os.Build;
 
 import com.jakewharton.disklrucache.DiskLruCache;
+import com.nextcloud.utils.HdrImageDecoding;
 import com.owncloud.android.BuildConfig;
 import com.owncloud.android.lib.common.utils.Log_OC;
 import com.owncloud.android.utils.BitmapUtils;
@@ -41,6 +43,13 @@ public class DiskLruImageCache {
 
     private static final String TAG = DiskLruImageCache.class.getSimpleName();
 
+    /**
+     * JPEG quality used when re-encoding a bitmap that carries a gainmap (UltraHDR). The
+     * gainmap layer inherits this quality from the base layer, and the default of 70 used
+     * for plain SDR thumbnails produces visible banding in the extended-range channel.
+     */
+    private static final int HDR_COMPRESS_QUALITY = 90;
+
     public DiskLruImageCache(File diskCacheDir, int diskCacheSize, CompressFormat compressFormat, int quality)
         throws IOException {
         mDiskCache = DiskLruCache.open(diskCacheDir, CACHE_VERSION, VALUE_COUNT, diskCacheSize);
@@ -50,7 +59,11 @@ public class DiskLruImageCache {
 
     private boolean writeBitmapToFile(Bitmap bitmap, DiskLruCache.Editor editor) throws IOException {
         try (OutputStream out = new BufferedOutputStream(editor.newOutputStream(0), IO_BUFFER_SIZE)) {
-            return bitmap.compress(mCompressFormat, mCompressQuality, out);
+            int quality = mCompressQuality;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && bitmap.hasGainmap()) {
+                quality = HDR_COMPRESS_QUALITY;
+            }
+            return bitmap.compress(mCompressFormat, quality, out);
         }
     }
 
@@ -101,29 +114,12 @@ public class DiskLruImageCache {
 
             InputStream inputStream = snapshot.getInputStream(0);
             if (inputStream != null) {
-                // First decode with inJustDecodeBounds=true to check dimensions
-                final BitmapFactory.Options options = new BitmapFactory.Options();
-                try (BufferedInputStream buffIn = new BufferedInputStream(inputStream, IO_BUFFER_SIZE)) {
-                    options.inScaled = true;
-                    options.inPurgeable = true;
-                    options.inPreferQualityOverSpeed = false;
-                    options.inMutable = false;
-                    options.inJustDecodeBounds = true;
-
-                    BitmapFactory.decodeStream(buffIn, null, options);
-                }
-
-                try (DiskLruCache.Snapshot snapshot2 = mDiskCache.get(validKey)) {
-                    inputStream = snapshot2.getInputStream(0);
-
+                if (HdrImageDecoding.isSupported()) {
                     try (BufferedInputStream buffIn = new BufferedInputStream(inputStream, IO_BUFFER_SIZE)) {
-                        // Calculate inSampleSize
-                        options.inSampleSize = BitmapUtils.calculateSampleFactor(options, width, height);
-
-                        // Decode bitmap with inSampleSize set
-                        options.inJustDecodeBounds = false;
-                        bitmap = BitmapFactory.decodeStream(buffIn, null, options);
+                        bitmap = HdrImageDecoding.decodeInputStream(buffIn, width, height);
                     }
+                } else {
+                    bitmap = decodeScaledWithBitmapFactory(validKey, inputStream, width, height);
                 }
             }
         } catch (Exception e) {
@@ -137,43 +133,45 @@ public class DiskLruImageCache {
         return bitmap;
     }
 
+    private Bitmap decodeScaledWithBitmapFactory(String validKey, InputStream firstStream, int width, int height)
+        throws IOException {
+        final BitmapFactory.Options options = new BitmapFactory.Options();
+        try (BufferedInputStream buffIn = new BufferedInputStream(firstStream, IO_BUFFER_SIZE)) {
+            options.inScaled = true;
+            options.inMutable = false;
+            options.inJustDecodeBounds = true;
+
+            BitmapFactory.decodeStream(buffIn, null, options);
+        }
+
+        try (DiskLruCache.Snapshot snapshot2 = mDiskCache.get(validKey);
+             BufferedInputStream buffIn = new BufferedInputStream(snapshot2.getInputStream(0), IO_BUFFER_SIZE)) {
+            options.inSampleSize = BitmapUtils.calculateSampleFactor(options, width, height);
+            options.inJustDecodeBounds = false;
+            return BitmapFactory.decodeStream(buffIn, null, options);
+        }
+    }
+
     public Bitmap getBitmap(String key) {
         Bitmap bitmap = null;
-        DiskLruCache.Snapshot snapshot = null;
-        InputStream in = null;
-        BufferedInputStream buffIn = null;
         String validKey = convertToValidKey(key);
 
-        try {
-            snapshot = mDiskCache.get(validKey);
+        try (DiskLruCache.Snapshot snapshot = mDiskCache.get(validKey)) {
             if (snapshot == null) {
                 return null;
             }
-            in = snapshot.getInputStream(0);
+            InputStream in = snapshot.getInputStream(0);
             if (in != null) {
-                buffIn = new BufferedInputStream(in, IO_BUFFER_SIZE);
-                bitmap = BitmapFactory.decodeStream(buffIn);
+                try (BufferedInputStream buffIn = new BufferedInputStream(in, IO_BUFFER_SIZE)) {
+                    if (HdrImageDecoding.isSupported()) {
+                        bitmap = HdrImageDecoding.decodeInputStream(buffIn);
+                    } else {
+                        bitmap = BitmapFactory.decodeStream(buffIn);
+                    }
+                }
             }
         } catch (IOException e) {
             Log_OC.e(TAG, e.getMessage(), e);
-        } finally {
-            if (snapshot != null) {
-                snapshot.close();
-            }
-            if (buffIn != null) {
-                try {
-                    buffIn.close();
-                } catch (IOException e) {
-                    Log_OC.e(TAG, e.getMessage(), e);
-                }
-            }
-            if (in != null) {
-                try {
-                    in.close();
-                } catch (IOException e) {
-                    Log_OC.e(TAG, e.getMessage(), e);
-                }
-            }
         }
 
         if (BuildConfig.DEBUG) {

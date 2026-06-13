@@ -38,6 +38,7 @@ import android.widget.ImageView;
 import com.nextcloud.client.account.User;
 import com.nextcloud.client.network.ConnectivityService;
 import com.nextcloud.utils.BitmapExtensionsKt;
+import com.nextcloud.utils.HdrImageDecoding;
 import com.nextcloud.utils.extensions.OCFileExtensionsKt;
 import com.nextcloud.utils.extensions.OwnCloudClientExtensionsKt;
 import com.owncloud.android.MainApp;
@@ -606,7 +607,10 @@ public final class ThumbnailsCacheManager {
                     bitmap = ThumbnailUtils.createVideoThumbnail(ocFile.getStoragePath(),
                                                                  MediaStore.Images.Thumbnails.MINI_KIND);
                 } else {
-                    bitmap = BitmapUtils.decodeSampledBitmapFromFile(ocFile.getStoragePath(), pxW, pxH);
+                    bitmap = HdrImageDecoding.decodeFile(new File(ocFile.getStoragePath()), pxW, pxH);
+                    if (bitmap == null) {
+                        bitmap = BitmapUtils.decodeSampledBitmapFromFile(ocFile.getStoragePath(), pxW, pxH);
+                    }
                 }
 
                 if (bitmap != null) {
@@ -663,10 +667,11 @@ public final class ThumbnailsCacheManager {
 
                     if (status == HttpStatus.SC_OK) {
                         try (InputStream inputStream = getMethod.getResponseBodyAsStream()) {
-                            Bitmap bitmap = BitmapFactory.decodeStream(inputStream);
+                            Bitmap bitmap = HdrImageDecoding.decodeInputStream(inputStream, pxW, pxH);
                             if (bitmap != null) {
                                 thumbnail = ThumbnailUtils.extractThumbnail(bitmap, pxW, pxH);
-                                Log_OC.d(TAG, "Thumbnail downloaded and extracted for file: " + file.getFileName());
+                                Log_OC.d(TAG, "Thumbnail downloaded for file: " + file.getFileName()
+                                    + ", hasGainmap=" + HdrImageDecoding.hasGainmapSafe(thumbnail));
                             } else {
                                 Log_OC.w(TAG, "Downloaded thumbnail bitmap is null for file: " + file.getFileName());
                             }
@@ -729,7 +734,10 @@ public final class ThumbnailsCacheManager {
                 int pxH;
                 pxW = pxH = getThumbnailDimension();
 
-                Bitmap bitmap = BitmapUtils.decodeSampledBitmapFromFile(file.getAbsolutePath(), pxW, pxH);
+                Bitmap bitmap = HdrImageDecoding.decodeFile(file, pxW, pxH);
+                if (bitmap == null) {
+                    bitmap = BitmapUtils.decodeSampledBitmapFromFile(file.getAbsolutePath(), pxW, pxH);
+                }
 
                 if (bitmap != null) {
                     thumbnail = addThumbnailToCache(imageKey, bitmap, file.getPath(), pxW, pxH);
@@ -1219,7 +1227,7 @@ public final class ThumbnailsCacheManager {
             int status = client.executeMethod(getMethod);
             if (status == HttpStatus.SC_OK) {
                 InputStream inputStream = getMethod.getResponseBodyAsStream();
-                Bitmap bitmap = BitmapFactory.decodeStream(inputStream);
+                Bitmap bitmap = HdrImageDecoding.decodeInputStream(inputStream, pxW, pxH);
                 thumbnail = ThumbnailUtils.extractThumbnail(bitmap, pxW, pxH);
             } else {
                 client.exhaustResponse(getMethod.getResponseBodyAsStream());
@@ -1295,8 +1303,8 @@ public final class ThumbnailsCacheManager {
                 int status = mClient.executeMethod(getMethod);
                 if (status == HttpStatus.SC_OK) {
                     try (InputStream inputStream = getMethod.getResponseBodyAsStream()) {
-                        thumbnail = BitmapFactory.decodeStream(inputStream);
-                        Log_OC.d(TAG, "resized image generated");
+                        thumbnail = HdrImageDecoding.decodeInputStream(inputStream, pxW, pxH);
+                        Log_OC.d(TAG, "resized image generated, hasGainmap=" + HdrImageDecoding.hasGainmapSafe(thumbnail));
                     }
                 } else {
                     Log_OC.e(TAG, "cannot generate thumbnail not supported file type, status: " + status + " file: " + file.getRemotePath());

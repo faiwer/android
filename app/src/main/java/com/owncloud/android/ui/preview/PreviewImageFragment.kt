@@ -49,6 +49,7 @@ import com.nextcloud.client.jobs.BackgroundJobManager
 import com.nextcloud.client.network.ConnectivityService
 import com.nextcloud.ui.fileactions.FileAction
 import com.nextcloud.ui.fileactions.FileActionsBottomSheet.Companion.newInstance
+import com.nextcloud.utils.HdrImageDecoding
 import com.nextcloud.utils.extensions.clickWithDebounce
 import com.nextcloud.utils.extensions.getParcelableArgument
 import com.owncloud.android.MainApp
@@ -591,7 +592,7 @@ class PreviewImageFragment :
                 Log_OC.d(
                     TAG,
                     "Showing image with resolution " + bitmap.width + "x" +
-                        bitmap.height
+                        bitmap.height + ", hasGainmap=" + HdrImageDecoding.hasGainmapSafe(bitmap)
                 )
 
                 if (MIME_TYPE_PNG.equals(result.ocFile.mimeType, ignoreCase = true) ||
